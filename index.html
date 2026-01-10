@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>美客麗爾業績報表</title>
+<meta name="robots" content="noindex, nofollow">
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
   :root {
@@ -25,6 +26,29 @@
     font-size: 16px; color: var(--text-main);
     padding-bottom: 60px;
   }
+
+  /* 登入畫面樣式 */
+  #loginScreen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: var(--primary-grad); z-index: 2000;
+    display: flex; justify-content: center; align-items: center; flex-direction: column;
+  }
+  .login-box {
+    background: white; padding: 30px; border-radius: 20px;
+    width: 85%; max-width: 320px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    text-align: center;
+  }
+  .login-title { font-size: 20px; font-weight: 800; margin-bottom: 20px; color: #333; }
+  .login-input {
+    width: 100%; padding: 12px; border: 2px solid #eee; border-radius: 10px;
+    font-size: 16px; margin-bottom: 15px; text-align: center;
+  }
+  .login-input:focus { border-color: #764ba2; outline: none; }
+  .login-btn {
+    width: 100%; padding: 12px; background: #4e54c8; color: white;
+    border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer;
+  }
+  /* 登入畫面結束 */
 
   header {
     background: var(--primary-grad);
@@ -131,6 +155,14 @@
 </head>
 <body>
 
+<div id="loginScreen">
+  <div class="login-box">
+    <div class="login-title">美客麗爾系統登入</div>
+    <input type="password" id="sysPassword" class="login-input" placeholder="請輸入密碼">
+    <button class="login-btn" onclick="doLogin()">進入系統</button>
+  </div>
+</div>
+
 <header>
   <h2>美客麗爾</h2>
   <div style="font-size: 14px; opacity: 0.9; margin-top: 5px;">銷售業績報表</div>
@@ -171,9 +203,34 @@
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzzeldQQQxhFEFTjlB250nRxSTyDzQzgEEPukZAbm4dzfpUAPK_g5W_RP30ScyNggHviw/exec";
 
 let chart;
+let CURRENT_PASSWORD = ""; // 儲存密碼用
 
-// === API 呼叫函式 (取代 google.script.run) ===
+// === 登入邏輯 ===
+window.onload = function() {
+  // 嘗試從 SessionStorage 讀取密碼 (重新整理後不用重打)
+  const savedPass = sessionStorage.getItem("mk_pass");
+  if(savedPass) {
+    document.getElementById("sysPassword").value = savedPass;
+    doLogin();
+  }
+}
+
+function doLogin() {
+  const p = document.getElementById("sysPassword").value;
+  if(!p) return alert("請輸入密碼");
+  
+  CURRENT_PASSWORD = p;
+  sessionStorage.setItem("mk_pass", p); // 存入 session
+  
+  // 隱藏登入畫面
+  document.getElementById("loginScreen").style.display = "none";
+}
+
+// === API 呼叫函式 (已加入密碼機制) ===
 async function callApi(payload) {
+  // 自動將密碼加入 payload
+  payload.password = CURRENT_PASSWORD;
+
   try {
     const res = await fetch(GAS_API_URL, {
       method: "POST",
@@ -224,7 +281,6 @@ function getThisMonth() {
 }
 
 function fmtDate(d) {
-    // 解決時區問題，確保日期準確
     const offset = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - offset).toISOString().split('T')[0];
 }
@@ -236,7 +292,15 @@ function showLoading(b) {
 // === 渲染總表 ===
 function renderReport(data) {
   showLoading(false);
+  
+  // 處理錯誤 (包含密碼錯誤)
   if(data.error) {
+    // 如果是密碼錯誤，可能需要重新顯示登入框
+    if(data.error.includes("密碼錯誤")) {
+       alert(data.error);
+       document.getElementById("loginScreen").style.display = "flex";
+       sessionStorage.removeItem("mk_pass"); // 清除錯誤密碼
+    }
     document.getElementById("result").innerHTML = `<div class="card" style="text-align:center; padding:30px; color:red;">❌ ${data.error}</div>`;
     return;
   }
@@ -314,16 +378,27 @@ function drawChart(data){
   });
 }
 
-// === 明細頁 (改用 API) ===
+// === 明細頁 ===
 async function showDetails(floor,start,end){
   showLoading(true);
-  // 呼叫 API 取得明細
   const orders = await callApi({ op: 'detail', floor: floor, startDate: start, endDate: end });
   renderDetail(floor, orders, start, end);
   showLoading(false);
 }
 
 function renderDetail(floor,orders,start,end){
+  
+  // 檢查是否有錯誤 (例如密碼錯誤)
+  if(orders.error) {
+     if(orders.error.includes("密碼錯誤")) {
+       alert(orders.error);
+       document.getElementById("loginScreen").style.display = "flex";
+       sessionStorage.removeItem("mk_pass");
+    }
+    document.getElementById("result").innerHTML = `<div class="card" style="text-align:center; padding:30px; color:red;">❌ ${orders.error}</div>`;
+    return;
+  }
+
   document.getElementById("chartCard").style.display="none";
   window.scrollTo(0,0);
   
