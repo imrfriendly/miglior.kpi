@@ -47,7 +47,9 @@
   .login-btn {
     width: 100%; padding: 12px; background: #4e54c8; color: white;
     border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer;
+    transition: 0.2s;
   }
+  .login-btn:disabled { background: #ccc; cursor: not-allowed; }
   /* 登入畫面結束 */
 
   header {
@@ -205,7 +207,7 @@ const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzzeldQQQxhFEFTjlB2
 let chart;
 let CURRENT_PASSWORD = ""; // 儲存密碼用
 
-// === 登入邏輯 ===
+// === 登入邏輯 (已修正：真的去問後端) ===
 window.onload = function() {
   // 嘗試從 SessionStorage 讀取密碼 (重新整理後不用重打)
   const savedPass = sessionStorage.getItem("mk_pass");
@@ -215,15 +217,42 @@ window.onload = function() {
   }
 }
 
-function doLogin() {
+async function doLogin() {
   const p = document.getElementById("sysPassword").value;
   if(!p) return alert("請輸入密碼");
   
-  CURRENT_PASSWORD = p;
-  sessionStorage.setItem("mk_pass", p); // 存入 session
+  const loginBtn = document.querySelector(".login-btn");
+  const originalText = loginBtn.innerText;
   
-  // 隱藏登入畫面
-  document.getElementById("loginScreen").style.display = "none";
+  // 1. 變更按鈕狀態
+  loginBtn.disabled = true;
+  loginBtn.innerText = "驗證中...";
+  loginBtn.style.background = "#999";
+
+  // 暫存密碼
+  CURRENT_PASSWORD = p;
+
+  // 2. 呼叫後端檢查密碼 (op: 'login')
+  // 這裡會傳送 { op: 'login', password: '...' } 給後端
+  const res = await callApi({ op: 'login' });
+
+  // 3. 恢復按鈕狀態
+  loginBtn.disabled = false;
+  loginBtn.innerText = originalText;
+  loginBtn.style.background = "#4e54c8";
+
+  // 4. 判斷結果
+  if (res.success) {
+    // A. 密碼正確：存入 Session 並關閉遮罩
+    sessionStorage.setItem("mk_pass", p);
+    document.getElementById("loginScreen").style.display = "none";
+  } else {
+    // B. 密碼錯誤：跳出警告，遮罩層不動
+    alert("❌ 密碼錯誤，無法登入");
+    document.getElementById("sysPassword").value = ""; // 清空輸入框
+    CURRENT_PASSWORD = ""; // 清除暫存
+    sessionStorage.removeItem("mk_pass");
+  }
 }
 
 // === API 呼叫函式 (已加入密碼機制) ===
@@ -296,9 +325,10 @@ function renderReport(data) {
   // 處理錯誤 (包含密碼錯誤)
   if(data.error) {
     // 如果是密碼錯誤，可能需要重新顯示登入框
-    if(data.error.includes("密碼錯誤")) {
+    if(data.error.includes("密碼錯誤") || data.error.includes("無法存取")) {
        alert(data.error);
        document.getElementById("loginScreen").style.display = "flex";
+       document.querySelector(".login-btn").innerText = "進入系統"; // 重置按鈕文字
        sessionStorage.removeItem("mk_pass"); // 清除錯誤密碼
     }
     document.getElementById("result").innerHTML = `<div class="card" style="text-align:center; padding:30px; color:red;">❌ ${data.error}</div>`;
@@ -390,9 +420,10 @@ function renderDetail(floor,orders,start,end){
   
   // 檢查是否有錯誤 (例如密碼錯誤)
   if(orders.error) {
-     if(orders.error.includes("密碼錯誤")) {
+     if(orders.error.includes("密碼錯誤") || orders.error.includes("無法存取")) {
        alert(orders.error);
        document.getElementById("loginScreen").style.display = "flex";
+       document.querySelector(".login-btn").innerText = "進入系統";
        sessionStorage.removeItem("mk_pass");
     }
     document.getElementById("result").innerHTML = `<div class="card" style="text-align:center; padding:30px; color:red;">❌ ${orders.error}</div>`;
